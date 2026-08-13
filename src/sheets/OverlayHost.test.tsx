@@ -1,4 +1,5 @@
 import { render } from '@testing-library/react-native';
+import { BackHandler } from 'react-native';
 import { initialUiState, useUiStore } from '../store/uiStore';
 import { OverlayHost } from './OverlayHost';
 
@@ -7,9 +8,29 @@ import { OverlayHost } from './OverlayHost';
 // parallelism — see BottomSheet.test.tsx.
 const TIMEOUT = 40000;
 
+let addEventListenerSpy: jest.SpiedFunction<typeof BackHandler.addEventListener>;
+
 beforeEach(() => {
   useUiStore.setState(initialUiState);
+  addEventListenerSpy = jest.spyOn(BackHandler, 'addEventListener');
 });
+
+afterEach(() => {
+  addEventListenerSpy.mockRestore();
+});
+
+// Fires the most recently registered 'hardwareBackPress' handler and
+// returns what it reported (handled vs. "let the default behavior run") —
+// BackHandler's own iOS/test-environment stub never dispatches a real
+// event, so intercepting the registered callback directly is the only way
+// to exercise this without a real Android device (Plan.md §5).
+function pressHardwareBack(): boolean | null | undefined {
+  const lastCall = addEventListenerSpy.mock.calls[addEventListenerSpy.mock.calls.length - 1];
+  // The handler (OverlayHost.tsx) never reads the event object, so a real
+  // HardwareBackPressEvent instance isn't needed here — only its identity
+  // as "the last registered handler" matters.
+  return lastCall[1]({} as never);
+}
 
 test(
   'shows none of the sheets\' content when nothing is open',
@@ -88,6 +109,58 @@ test(
     useUiStore.getState().startRestTimer(180, null);
     const { getByText } = await render(<OverlayHost />);
     expect(getByText('Rest')).toBeTruthy();
+  },
+  TIMEOUT
+);
+
+test(
+  'hardware back closes an open sheet and reports the press as handled',
+  async () => {
+    useUiStore.setState({ openSheet: 'addExercise' });
+    await render(<OverlayHost />);
+
+    const handled = pressHardwareBack();
+
+    expect(handled).toBe(true);
+    expect(useUiStore.getState().openSheet).toBeNull();
+  },
+  TIMEOUT
+);
+
+test(
+  'hardware back skips an active rest timer and reports the press as handled',
+  async () => {
+    useUiStore.getState().startRestTimer(180, null);
+    await render(<OverlayHost />);
+
+    const handled = pressHardwareBack();
+
+    expect(handled).toBe(true);
+    expect(useUiStore.getState().restTimer.active).toBe(false);
+  },
+  TIMEOUT
+);
+
+test(
+  'hardware back is a no-op (unhandled) when nothing is open',
+  async () => {
+    await render(<OverlayHost />);
+    expect(pressHardwareBack()).toBe(false);
+  },
+  TIMEOUT
+);
+
+test(
+  'hardware back prioritizes the rest timer over a sheet if somehow both are open',
+  async () => {
+    useUiStore.setState({ openSheet: 'addExercise' });
+    useUiStore.getState().startRestTimer(180, null);
+    await render(<OverlayHost />);
+
+    pressHardwareBack();
+
+    expect(useUiStore.getState().restTimer.active).toBe(false);
+    expect(useUiStore.getState().openSheet).toBe('addExercise'); // untouched — only one back-press consumed
   },
   TIMEOUT
 );

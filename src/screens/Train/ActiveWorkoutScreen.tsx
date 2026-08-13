@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { memo, useEffect } from 'react';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -6,12 +6,13 @@ import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { CheckIcon } from '../../components/icons';
 import { NumberField } from '../../components/NumberField';
+import type { ActiveDraftExercise } from '../../domain/activeWorkoutDraft';
 import { CARDIO_PRESETS } from '../../domain/constants';
 import { restSeconds } from '../../domain/restSeconds';
 import { warmupSets } from '../../domain/warmup';
 import type { TrainStackParamList } from '../../navigation/types';
 import { useDomainStore } from '../../store/domainStore';
-import { useUiStore } from '../../store/uiStore';
+import { useUiStore, type UiStore } from '../../store/uiStore';
 import { colors, radius, spacing, typography } from '../../theme/tokens';
 
 type ActiveWorkoutNavigation = NativeStackNavigationProp<TrainStackParamList, 'ActiveWorkout'>;
@@ -43,19 +44,6 @@ export function ActiveWorkoutScreen() {
     startActiveWorkout(templateId, checkinDelta ?? 0);
   }, [templateId, checkinDelta, startActiveWorkout]);
 
-  // Starts the rest timer with this exercise's rest duration and the next
-  // exercise's name (Plan.md §9) — the row's inputs already write straight
-  // into the draft on every keystroke, so this button's only job is the
-  // rest-timer trigger, gated on the set actually being logged.
-  const handleSaveSet = (exerciseIndex: number) => {
-    const exercise = draft?.exercises[exerciseIndex];
-    if (!exercise) {
-      return;
-    }
-    const nextExerciseName = draft?.exercises[exerciseIndex + 1]?.exerciseName ?? null;
-    startRestTimer(restSeconds(exercise.type), nextExerciseName);
-  };
-
   const handleFinish = async () => {
     await finishActiveWorkout();
     navigation.navigate('Summary');
@@ -77,69 +65,16 @@ export function ActiveWorkoutScreen() {
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <Text style={styles.title}>Active Workout</Text>
 
-      {draft.exercises.map((exercise, exerciseIndex) => {
-        const warmupWeight = exercise.workingWeight ?? exercise.sets[0]?.weight ?? null;
-
-        return (
-          <Card key={exercise.exerciseName} style={styles.card}>
-            <View style={styles.exerciseHeader}>
-              <Text style={styles.exerciseName}>{exercise.exerciseName}</Text>
-              {exercise.isExtra ? <Text style={styles.extraTag}>Extra</Text> : null}
-            </View>
-
-            {warmupWeight ? (
-              <View style={styles.warmupBlock}>
-                <Text style={styles.kicker}>Warm-up</Text>
-                {warmupSets(warmupWeight).map((set, index) => (
-                  <Text key={index} style={styles.warmupRow}>
-                    {set.weight} kg × {set.reps}
-                  </Text>
-                ))}
-              </View>
-            ) : null}
-
-            <Text style={styles.kicker}>Working Sets</Text>
-            {exercise.sets.map((set, setIndex) => {
-              const isLogged = set.weight !== null && set.reps !== null;
-              return (
-                <View key={setIndex} style={styles.setRow}>
-                  <Text style={styles.setIndex}>{setIndex + 1}</Text>
-                  <View style={styles.setField}>
-                    <NumberField
-                      value={set.weight}
-                      onChangeValue={(value) => updateSet(exercise.exerciseName, setIndex, { weight: value })}
-                      placeholder="kg"
-                    />
-                  </View>
-                  <View style={styles.setField}>
-                    <NumberField
-                      value={set.reps}
-                      onChangeValue={(value) => updateSet(exercise.exerciseName, setIndex, { reps: value })}
-                      placeholder="reps"
-                    />
-                  </View>
-                  <View style={styles.setField}>
-                    <NumberField
-                      value={set.rir}
-                      onChangeValue={(value) => updateSet(exercise.exerciseName, setIndex, { rir: value })}
-                      placeholder="RIR"
-                    />
-                  </View>
-                  <Pressable
-                    disabled={!isLogged}
-                    onPress={() => handleSaveSet(exerciseIndex)}
-                    hitSlop={8}
-                    accessibilityLabel={`Save set ${setIndex + 1} for ${exercise.exerciseName}`}
-                  >
-                    <CheckIcon size={20} color={isLogged ? colors.accent : colors.textFainter} />
-                  </Pressable>
-                </View>
-              );
-            })}
-            <Button label="Add Set" variant="secondary" onPress={() => addSet(exercise.exerciseName)} />
-          </Card>
-        );
-      })}
+      {draft.exercises.map((exercise, exerciseIndex) => (
+        <ActiveExerciseCard
+          key={exercise.exerciseName}
+          exercise={exercise}
+          nextExerciseName={draft.exercises[exerciseIndex + 1]?.exerciseName ?? null}
+          updateSet={updateSet}
+          addSet={addSet}
+          startRestTimer={startRestTimer}
+        />
+      ))}
 
       <Button label="Add Exercise" variant="secondary" onPress={() => setOpenSheet('addExercise')} />
 
@@ -182,6 +117,100 @@ export function ActiveWorkoutScreen() {
     </ScrollView>
   );
 }
+
+type ActiveExerciseCardProps = {
+  exercise: ActiveDraftExercise;
+  nextExerciseName: string | null;
+  updateSet: UiStore['updateSet'];
+  addSet: UiStore['addSet'];
+  startRestTimer: UiStore['startRestTimer'];
+};
+
+// Split out and memoized (Plan.md §11 phase 10: "avoid re-render storms in
+// ActiveWorkoutScreen's per-set inputs") — uiStore.updateSet only replaces
+// the touched exercise's object in the array (store/uiStore.ts), so every
+// *other* exercise keeps the same object reference across a keystroke.
+// React.memo turns that stable reference into a skipped re-render instead
+// of the whole screen (every card, every input) re-rendering on each digit
+// typed into any one field. `updateSet`/`addSet`/`startRestTimer` are
+// Zustand action references, stable for the store's lifetime, so passing
+// them as props doesn't defeat the memo either.
+const ActiveExerciseCard = memo(function ActiveExerciseCard({
+  exercise,
+  nextExerciseName,
+  updateSet,
+  addSet,
+  startRestTimer,
+}: ActiveExerciseCardProps) {
+  const warmupWeight = exercise.workingWeight ?? exercise.sets[0]?.weight ?? null;
+
+  // The row's inputs already write straight into the draft on every
+  // keystroke (Plan.md §9); this button's only job is the rest-timer
+  // trigger, gated on the set actually being logged.
+  const handleSaveSet = () => {
+    startRestTimer(restSeconds(exercise.type), nextExerciseName);
+  };
+
+  return (
+    <Card style={styles.card}>
+      <View style={styles.exerciseHeader}>
+        <Text style={styles.exerciseName}>{exercise.exerciseName}</Text>
+        {exercise.isExtra ? <Text style={styles.extraTag}>Extra</Text> : null}
+      </View>
+
+      {warmupWeight ? (
+        <View style={styles.warmupBlock}>
+          <Text style={styles.kicker}>Warm-up</Text>
+          {warmupSets(warmupWeight).map((set, index) => (
+            <Text key={index} style={styles.warmupRow}>
+              {set.weight} kg × {set.reps}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+
+      <Text style={styles.kicker}>Working Sets</Text>
+      {exercise.sets.map((set, setIndex) => {
+        const isLogged = set.weight !== null && set.reps !== null;
+        return (
+          <View key={setIndex} style={styles.setRow}>
+            <Text style={styles.setIndex}>{setIndex + 1}</Text>
+            <View style={styles.setField}>
+              <NumberField
+                value={set.weight}
+                onChangeValue={(value) => updateSet(exercise.exerciseName, setIndex, { weight: value })}
+                placeholder="kg"
+              />
+            </View>
+            <View style={styles.setField}>
+              <NumberField
+                value={set.reps}
+                onChangeValue={(value) => updateSet(exercise.exerciseName, setIndex, { reps: value })}
+                placeholder="reps"
+              />
+            </View>
+            <View style={styles.setField}>
+              <NumberField
+                value={set.rir}
+                onChangeValue={(value) => updateSet(exercise.exerciseName, setIndex, { rir: value })}
+                placeholder="RIR"
+              />
+            </View>
+            <Pressable
+              disabled={!isLogged}
+              onPress={handleSaveSet}
+              hitSlop={8}
+              accessibilityLabel={`Save set ${setIndex + 1} for ${exercise.exerciseName}`}
+            >
+              <CheckIcon size={20} color={isLogged ? colors.accent : colors.textFainter} />
+            </Pressable>
+          </View>
+        );
+      })}
+      <Button label="Add Set" variant="secondary" onPress={() => addSet(exercise.exerciseName)} />
+    </Card>
+  );
+});
 
 const styles = StyleSheet.create({
   screen: {
