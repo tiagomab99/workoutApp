@@ -1,6 +1,7 @@
 import { useUiStore } from '../store/uiStore';
 import { AddExerciseSheet } from './AddExerciseSheet';
 import { CheckinSheet } from './CheckinSheet';
+import { GoalsEditorSheet } from './GoalsEditorSheet';
 import { MesocycleSetupSheet } from './MesocycleSetupSheet';
 import { RestTimerOverlay } from './RestTimerOverlay';
 import { TemplateBuilderSheet } from './TemplateBuilderSheet';
@@ -10,8 +11,7 @@ import { TemplateBuilderSheet } from './TemplateBuilderSheet';
 // always-mounted (Plan.md §9) and each derives its own visibility from
 // uiStore.openSheet (or, for RestTimerOverlay, uiStore.restTimer.active)
 // rather than this host conditionally rendering them — that's what avoids
-// remount/scroll-reset churn when switching sheets. GoalsEditorSheet lands
-// in phase 9 alongside Profile's Nutrition section.
+// remount/scroll-reset churn when switching sheets.
 export function OverlayHost() {
   const openSheet = useUiStore((state) => state.openSheet);
 
@@ -21,6 +21,7 @@ export function OverlayHost() {
       <TemplateBuilderSheet visible={openSheet === 'templateBuilder'} />
       <CheckinSheet visible={openSheet === 'checkin'} />
       <AddExerciseSheet visible={openSheet === 'addExercise'} />
+      <GoalsEditorSheet visible={openSheet === 'goalsEditor'} />
       <RestTimerOverlay />
     </>
   );

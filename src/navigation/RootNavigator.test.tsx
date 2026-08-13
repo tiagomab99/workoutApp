@@ -2,10 +2,14 @@ jest.mock('../repositories/mesocycleRepository');
 jest.mock('../repositories/templateRepository');
 jest.mock('../repositories/sessionRepository');
 jest.mock('../repositories/bodyweightRepository');
+jest.mock('../repositories/nutritionRepository');
+jest.mock('../repositories/cardioRepository');
 
 import { render } from '@testing-library/react-native';
 import * as bodyweightRepository from '../repositories/bodyweightRepository';
+import * as cardioRepository from '../repositories/cardioRepository';
 import * as mesocycleRepository from '../repositories/mesocycleRepository';
+import * as nutritionRepository from '../repositories/nutritionRepository';
 import * as sessionRepository from '../repositories/sessionRepository';
 import * as templateRepository from '../repositories/templateRepository';
 import { initialDomainState, useDomainStore } from '../store/domainStore';
@@ -26,6 +30,9 @@ beforeEach(() => {
   jest.mocked(sessionRepository).listExerciseResultsHistory.mockResolvedValue([]);
   jest.mocked(sessionRepository).listSessionSetsInDateRange.mockResolvedValue([]);
   jest.mocked(bodyweightRepository).listBodyweightEntries.mockResolvedValue([]);
+  jest.mocked(nutritionRepository).getNutritionGoals.mockResolvedValue(null);
+  jest.mocked(nutritionRepository).listNutritionEntries.mockResolvedValue([]);
+  jest.mocked(cardioRepository).listCardioSessions.mockResolvedValue([]);
 });
 
 test(

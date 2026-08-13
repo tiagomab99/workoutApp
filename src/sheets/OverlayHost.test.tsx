@@ -21,6 +21,7 @@ test(
     expect(queryByText('New Template')).toBeNull();
     expect(queryByText('Daily Checkin')).toBeNull();
     expect(queryByText('Add Exercise')).toBeNull();
+    expect(queryByText('Edit Goals')).toBeNull();
     expect(queryByText('Rest')).toBeNull(); // RestTimerOverlay, gated on restTimer.active
   },
   TIMEOUT
@@ -65,6 +66,17 @@ test(
     useUiStore.setState({ openSheet: 'addExercise' });
     const { getByText, queryByText } = await render(<OverlayHost />);
     expect(getByText('Add Exercise')).toBeTruthy();
+    expect(queryByText('New Mesocycle')).toBeNull();
+  },
+  TIMEOUT
+);
+
+test(
+  'shows only the goals editor sheet when it is the open sheet',
+  async () => {
+    useUiStore.setState({ openSheet: 'goalsEditor' });
+    const { getByText, queryByText } = await render(<OverlayHost />);
+    expect(getByText('Edit Goals')).toBeTruthy();
     expect(queryByText('New Mesocycle')).toBeNull();
   },
   TIMEOUT

@@ -7,12 +7,14 @@ jest.mock('../repositories/bodyweightRepository');
 jest.mock('../repositories/lastWorkingWeightsRepository');
 jest.mock('../repositories/lastSessionSetsRepository');
 jest.mock('../repositories/cardioRepository');
+jest.mock('../repositories/nutritionRepository');
 
 import * as bodyweightRepository from '../repositories/bodyweightRepository';
 import * as cardioRepository from '../repositories/cardioRepository';
 import * as lastSessionSetsRepository from '../repositories/lastSessionSetsRepository';
 import * as lastWorkingWeightsRepository from '../repositories/lastWorkingWeightsRepository';
 import * as mesocycleRepository from '../repositories/mesocycleRepository';
+import * as nutritionRepository from '../repositories/nutritionRepository';
 import * as sessionRepository from '../repositories/sessionRepository';
 import * as templateRepository from '../repositories/templateRepository';
 import { initialUiState, useUiStore } from './uiStore';
@@ -25,6 +27,7 @@ const bodyweightRepo = jest.mocked(bodyweightRepository);
 const lastWorkingWeightsRepo = jest.mocked(lastWorkingWeightsRepository);
 const lastSessionSetsRepo = jest.mocked(lastSessionSetsRepository);
 const cardioRepo = jest.mocked(cardioRepository);
+const nutritionRepo = jest.mocked(nutritionRepository);
 
 const mesocycle: Mesocycle = {
   id: 1,
@@ -53,6 +56,9 @@ beforeEach(() => {
   // in tests that don't care about Progress data.
   sessionRepo.listExerciseResultsHistory.mockResolvedValue([]);
   sessionRepo.listSessionSetsInDateRange.mockResolvedValue([]);
+  nutritionRepo.getNutritionGoals.mockResolvedValue(null);
+  nutritionRepo.listNutritionEntries.mockResolvedValue([]);
+  cardioRepo.listCardioSessions.mockResolvedValue([]);
 });
 
 test('loadInitialData loads the mesocycle, its current-week day programs, templates, sessions, and bodyweight', async () => {
@@ -381,5 +387,130 @@ describe('finishActiveWorkout', () => {
       avg_hr: 140,
       distance_km: 3,
     });
+  });
+});
+
+describe('nutrition actions', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ advanceTimers: false }).setSystemTime(new Date('2026-08-12T10:00:00.000Z'));
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test('loadInitialData loads today\'s goals and entries', async () => {
+    mesocycleRepo.getMesocycle.mockResolvedValue(null);
+    templateRepo.listTemplates.mockResolvedValue([]);
+    nutritionRepo.getNutritionGoals.mockResolvedValue({ id: 1, calories: 2200, protein: 180, carbs: 220 });
+    nutritionRepo.listNutritionEntries.mockResolvedValue([
+      { id: 1, date: '2026-08-12', meal: 'Lunch', calories: 600, protein: 40, carbs: 60, fat: 20, created_at: '' },
+    ]);
+
+    await useDomainStore.getState().loadInitialData();
+
+    expect(nutritionRepo.listNutritionEntries).toHaveBeenCalledWith('2026-08-12');
+    const state = useDomainStore.getState();
+    expect(state.nutritionGoals).toEqual({ id: 1, calories: 2200, protein: 180, carbs: 220 });
+    expect(state.todayNutritionEntries).toHaveLength(1);
+  });
+
+  test('logNutritionEntry appends the created entry', async () => {
+    nutritionRepo.addNutritionEntry.mockResolvedValue({
+      id: 1,
+      date: '2026-08-12',
+      meal: 'Breakfast',
+      calories: 400,
+      protein: 30,
+      carbs: 40,
+      fat: 10,
+      created_at: '',
+    });
+
+    await useDomainStore.getState().logNutritionEntry({ date: '2026-08-12', meal: 'Breakfast', calories: 400, protein: 30, carbs: 40, fat: 10 });
+
+    expect(useDomainStore.getState().todayNutritionEntries).toEqual([
+      { id: 1, date: '2026-08-12', meal: 'Breakfast', calories: 400, protein: 30, carbs: 40, fat: 10, created_at: '' },
+    ]);
+  });
+
+  test('deleteNutritionEntry removes the entry from local state', async () => {
+    useDomainStore.setState({
+      todayNutritionEntries: [{ id: 1, date: '2026-08-12', meal: 'Breakfast', calories: 400, protein: 30, carbs: 40, fat: 10, created_at: '' }],
+    });
+
+    await useDomainStore.getState().deleteNutritionEntry(1);
+
+    expect(nutritionRepo.deleteNutritionEntry).toHaveBeenCalledWith(1);
+    expect(useDomainStore.getState().todayNutritionEntries).toEqual([]);
+  });
+
+  test('saveNutritionGoals writes through and stores the singleton row locally', async () => {
+    await useDomainStore.getState().saveNutritionGoals({ calories: 2400, protein: 190, carbs: 240 });
+
+    expect(nutritionRepo.setNutritionGoals).toHaveBeenCalledWith({ calories: 2400, protein: 190, carbs: 240 });
+    expect(useDomainStore.getState().nutritionGoals).toEqual({ id: 1, calories: 2400, protein: 190, carbs: 240 });
+  });
+});
+
+describe('bodyweight actions', () => {
+  test('logBodyweight prepends the created entry, capped at the recent-bodyweight limit', async () => {
+    bodyweightRepo.addBodyweightEntry.mockResolvedValue({ id: 31, weight: 81.5, date: '2026-08-12', created_at: '' });
+    useDomainStore.setState({
+      bodyweightEntries: Array.from({ length: 30 }, (_, i) => ({ id: i, weight: 80, date: '2026-07-01', created_at: '' })),
+    });
+
+    await useDomainStore.getState().logBodyweight(81.5, '2026-08-12');
+
+    expect(bodyweightRepo.addBodyweightEntry).toHaveBeenCalledWith(81.5, '2026-08-12');
+    const entries = useDomainStore.getState().bodyweightEntries;
+    expect(entries).toHaveLength(30); // capped, not 31
+    expect(entries[0]).toEqual({ id: 31, weight: 81.5, date: '2026-08-12', created_at: '' });
+  });
+
+  test('deleteBodyweightEntry removes the entry from local state', async () => {
+    useDomainStore.setState({ bodyweightEntries: [{ id: 1, weight: 80, date: '2026-08-01', created_at: '' }] });
+
+    await useDomainStore.getState().deleteBodyweightEntry(1);
+
+    expect(bodyweightRepo.deleteBodyweightEntry).toHaveBeenCalledWith(1);
+    expect(useDomainStore.getState().bodyweightEntries).toEqual([]);
+  });
+});
+
+describe('cardio actions', () => {
+  test('logCardioSession prepends the created standalone session', async () => {
+    cardioRepo.addCardioSession.mockResolvedValue({
+      id: 5,
+      session_id: null,
+      date: '2026-08-12',
+      type: 'Running',
+      duration_min: 30,
+      avg_hr: 150,
+      distance_km: 5,
+      created_at: '',
+    });
+
+    await useDomainStore.getState().logCardioSession({
+      session_id: null,
+      date: '2026-08-12',
+      type: 'Running',
+      duration_min: 30,
+      avg_hr: 150,
+      distance_km: 5,
+    });
+
+    expect(useDomainStore.getState().cardioSessions[0]).toMatchObject({ id: 5, type: 'Running' });
+  });
+
+  test('deleteCardioSession removes the session from local state', async () => {
+    useDomainStore.setState({
+      cardioSessions: [{ id: 5, session_id: null, date: '2026-08-12', type: 'Running', duration_min: 30, avg_hr: null, distance_km: null, created_at: '' }],
+    });
+
+    await useDomainStore.getState().deleteCardioSession(5);
+
+    expect(cardioRepo.deleteCardioSession).toHaveBeenCalledWith(5);
+    expect(useDomainStore.getState().cardioSessions).toEqual([]);
   });
 });

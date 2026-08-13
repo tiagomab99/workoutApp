@@ -1,10 +1,15 @@
 import { create } from 'zustand';
 import type {
   BodyweightEntry,
+  CardioSession,
+  CardioSessionInput,
   ExerciseResultHistoryRow,
   Mesocycle,
   MesocycleDayProgram,
   MesocycleInput,
+  NutritionEntry,
+  NutritionEntryInput,
+  NutritionGoals,
   TemplateExercise,
   TemplateExerciseInput,
   WorkoutSession,
@@ -21,6 +26,8 @@ import * as cardioRepository from '../repositories/cardioRepository';
 import * as lastSessionSetsRepository from '../repositories/lastSessionSetsRepository';
 import * as lastWorkingWeightsRepository from '../repositories/lastWorkingWeightsRepository';
 import * as mesocycleRepository from '../repositories/mesocycleRepository';
+import * as nutritionRepository from '../repositories/nutritionRepository';
+import type { NutritionGoalsInput } from '../repositories/nutritionRepository';
 import * as sessionRepository from '../repositories/sessionRepository';
 import * as templateRepository from '../repositories/templateRepository';
 import { useUiStore } from './uiStore';
@@ -34,11 +41,13 @@ const RECENT_BODYWEIGHT_LIMIT = 30;
 // from RECENT_SESSIONS_LIMIT since Dashboard and Progress read different
 // windows of the same table.
 const PROGRESS_HISTORY_LIMIT = 30;
+// Profile > Cardio's standalone log (Plan.md §11 phase 9) — no smoke-test
+// requirement for a larger window, so it mirrors RECENT_SESSIONS_LIMIT.
+const RECENT_CARDIO_LIMIT = 20;
 
 // In-memory mirror of SQLite (Plan.md §3). Actions call a repository, then
 // patch the relevant slice — screens/components call these actions, never
-// repositories directly. Nutrition slices land in their own phase once the
-// screens that need them exist, rather than guessing their shape now.
+// repositories directly.
 type DomainState = {
   mesocycle: Mesocycle | null;
   dayPrograms: MesocycleDayProgram[]; // the mesocycle's *current week* schedule
@@ -51,6 +60,14 @@ type DomainState = {
   progressHistory: WorkoutSession[]; // most recent first, capped per PROGRESS_HISTORY_LIMIT
   exerciseResultsHistory: ExerciseResultHistoryRow[]; // every session's per-exercise result, oldest first
   weeklyVolumeByMuscle: Record<string, number>; // this week's logged sets per muscle group
+  // Nutrition (Plan.md §11 phase 9) — entries are scoped to "today" only (no
+  // back-dated entry UI), so a single flat list is enough; the donut/goals
+  // card both derive from it plus nutritionGoals at render time.
+  nutritionGoals: NutritionGoals | null;
+  todayNutritionEntries: NutritionEntry[];
+  // Standalone cardio only (session_id null — Plan.md §2); cardio logged
+  // inside an active workout lives on its session and isn't part of this list.
+  cardioSessions: CardioSession[];
   isLoaded: boolean;
 };
 
@@ -75,6 +92,13 @@ type DomainActions = {
   // working-weights + last-session-sets + optional cardio), advances the
   // mesocycle week, and stores the result in uiStore for SummaryScreen.
   finishActiveWorkout: () => Promise<void>;
+  logNutritionEntry: (input: NutritionEntryInput) => Promise<void>;
+  deleteNutritionEntry: (id: number) => Promise<void>;
+  saveNutritionGoals: (goals: NutritionGoalsInput) => Promise<void>;
+  logBodyweight: (weight: number, date: string) => Promise<void>;
+  deleteBodyweightEntry: (id: number) => Promise<void>;
+  logCardioSession: (input: CardioSessionInput) => Promise<void>;
+  deleteCardioSession: (id: number) => Promise<void>;
 };
 
 export type DomainStore = DomainState & DomainActions;
@@ -88,6 +112,9 @@ export const initialDomainState: DomainState = {
   progressHistory: [],
   exerciseResultsHistory: [],
   weeklyVolumeByMuscle: {},
+  nutritionGoals: null,
+  todayNutritionEntries: [],
+  cardioSessions: [],
   isLoaded: false,
 };
 
@@ -111,15 +138,38 @@ export const useDomainStore = create<DomainStore>((set, get) => ({
   ...initialDomainState,
 
   loadInitialData: async () => {
-    const [mesocycle, templates, recentSessions, bodyweightEntries, progressSlice] = await Promise.all([
+    const [
+      mesocycle,
+      templates,
+      recentSessions,
+      bodyweightEntries,
+      progressSlice,
+      nutritionGoals,
+      todayNutritionEntries,
+      cardioSessions,
+    ] = await Promise.all([
       mesocycleRepository.getMesocycle(),
       templateRepository.listTemplates(),
       sessionRepository.listRecentSessions(RECENT_SESSIONS_LIMIT),
       bodyweightRepository.listBodyweightEntries(RECENT_BODYWEIGHT_LIMIT),
       fetchProgressSlice(),
+      nutritionRepository.getNutritionGoals(),
+      nutritionRepository.listNutritionEntries(toIsoDate(new Date())),
+      cardioRepository.listCardioSessions(RECENT_CARDIO_LIMIT),
     ]);
     const dayPrograms = mesocycle ? await mesocycleRepository.getDayPrograms(mesocycle.week) : [];
-    set({ mesocycle, templates, dayPrograms, recentSessions, bodyweightEntries, ...progressSlice, isLoaded: true });
+    set({
+      mesocycle,
+      templates,
+      dayPrograms,
+      recentSessions,
+      bodyweightEntries,
+      ...progressSlice,
+      nutritionGoals,
+      todayNutritionEntries,
+      cardioSessions,
+      isLoaded: true,
+    });
   },
 
   createMesocycle: async (input) => {
@@ -268,5 +318,50 @@ export const useDomainStore = create<DomainStore>((set, get) => ({
       durationMin: payload.session.duration_min,
       date: payload.session.date,
     });
+  },
+
+  logNutritionEntry: async (input) => {
+    const entry = await nutritionRepository.addNutritionEntry(input);
+    // Entries are only ever logged for today (Plan.md §11 phase 9) — a
+    // defensive check rather than an expected path, since NutritionSection
+    // never offers a back-dated date field.
+    if (entry.date !== toIsoDate(new Date())) {
+      return;
+    }
+    set((state) => ({ todayNutritionEntries: [...state.todayNutritionEntries, entry] }));
+  },
+
+  deleteNutritionEntry: async (id) => {
+    await nutritionRepository.deleteNutritionEntry(id);
+    set((state) => ({ todayNutritionEntries: state.todayNutritionEntries.filter((entry) => entry.id !== id) }));
+  },
+
+  saveNutritionGoals: async (goals) => {
+    await nutritionRepository.setNutritionGoals(goals);
+    set({ nutritionGoals: { id: 1, ...goals } });
+  },
+
+  logBodyweight: async (weight, date) => {
+    const entry = await bodyweightRepository.addBodyweightEntry(weight, date);
+    // Mirrors recentSessions' most-recent-first + capped shape (this repo
+    // always returns date-DESC-ordered lists) — a prepend is only exactly
+    // right when logging today's weight, which is BodyWeightSection's only
+    // entry point (no back-dating UI, same simplification as nutrition).
+    set((state) => ({ bodyweightEntries: [entry, ...state.bodyweightEntries].slice(0, RECENT_BODYWEIGHT_LIMIT) }));
+  },
+
+  deleteBodyweightEntry: async (id) => {
+    await bodyweightRepository.deleteBodyweightEntry(id);
+    set((state) => ({ bodyweightEntries: state.bodyweightEntries.filter((entry) => entry.id !== id) }));
+  },
+
+  logCardioSession: async (input) => {
+    const cardioSession = await cardioRepository.addCardioSession(input);
+    set((state) => ({ cardioSessions: [cardioSession, ...state.cardioSessions].slice(0, RECENT_CARDIO_LIMIT) }));
+  },
+
+  deleteCardioSession: async (id) => {
+    await cardioRepository.deleteCardioSession(id);
+    set((state) => ({ cardioSessions: state.cardioSessions.filter((session) => session.id !== id) }));
   },
 }));

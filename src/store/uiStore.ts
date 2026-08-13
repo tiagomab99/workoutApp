@@ -14,7 +14,7 @@ export type ProfileSection = 'menu' | 'nutrition' | 'bodyWeight' | 'cardio' | 'n
 // entered from within the Profile tab itself, so going back just switches
 // the section rather than switching tabs.
 export type ProfileReturnTab = 'Profile' | 'Nutrition' | 'Train';
-export type SheetName = 'mesocycleSetup' | 'templateBuilder' | 'checkin' | 'addExercise';
+export type SheetName = 'mesocycleSetup' | 'templateBuilder' | 'checkin' | 'addExercise' | 'goalsEditor';
 export type ProgressSubTab = 'analytics' | 'volume';
 
 export type CheckinDraft = CheckinInput;
