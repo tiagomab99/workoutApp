@@ -48,6 +48,11 @@ beforeEach(() => {
 beforeEach(() => {
   sessionRepo.listRecentSessions.mockResolvedValue([]);
   bodyweightRepo.listBodyweightEntries.mockResolvedValue([]);
+  // Progress slice reads (Plan.md §11 phase 8) — every loadInitialData/
+  // finishActiveWorkout call fetches these too, so they need a default even
+  // in tests that don't care about Progress data.
+  sessionRepo.listExerciseResultsHistory.mockResolvedValue([]);
+  sessionRepo.listSessionSetsInDateRange.mockResolvedValue([]);
 });
 
 test('loadInitialData loads the mesocycle, its current-week day programs, templates, sessions, and bodyweight', async () => {
@@ -71,6 +76,24 @@ test('loadInitialData loads the mesocycle, its current-week day programs, templa
   expect(state.recentSessions).toHaveLength(1);
   expect(state.bodyweightEntries).toHaveLength(1);
   expect(state.isLoaded).toBe(true);
+});
+
+test('loadInitialData also loads Progress\'s history, exercise-result history, and this week\'s per-muscle volume', async () => {
+  mesocycleRepo.getMesocycle.mockResolvedValue(null);
+  templateRepo.listTemplates.mockResolvedValue([]);
+  sessionRepo.listExerciseResultsHistory.mockResolvedValue([
+    { exercise_name: 'Barbell Bench Press', est_1rm: 80, date: '2026-08-01' },
+  ]);
+  sessionRepo.listSessionSetsInDateRange.mockResolvedValue([
+    { id: 1, session_id: 1, exercise_name: 'Barbell Bench Press', weight: 80, reps: 8, rir: 2, is_extra: 0, position: 0, date: '2026-08-12' },
+  ]);
+
+  await useDomainStore.getState().loadInitialData();
+
+  expect(sessionRepo.listRecentSessions).toHaveBeenCalledWith(30);
+  const state = useDomainStore.getState();
+  expect(state.exerciseResultsHistory).toEqual([{ exercise_name: 'Barbell Bench Press', est_1rm: 80, date: '2026-08-01' }]);
+  expect(state.weeklyVolumeByMuscle).toEqual({ Chest: 1 });
 });
 
 test('loadInitialData skips loading day programs when there is no mesocycle yet', async () => {
@@ -315,6 +338,27 @@ describe('finishActiveWorkout', () => {
     expect(useUiStore.getState().activeWorkoutDraft).toBeNull();
     expect(useUiStore.getState().restTimer.active).toBe(false);
     expect(useUiStore.getState().workoutSummary).toMatchObject({ totalSets: 1, avgRir: 2, durationMin: 10 });
+  });
+
+  test('refreshes the Progress slices (history/exercise-results/weekly volume) alongside the session write', async () => {
+    sessionRepo.listRecentSessions.mockResolvedValue([]); // reset the default so both calls (12 and 30) agree
+    sessionRepo.listExerciseResultsHistory.mockResolvedValue([
+      { exercise_name: 'Barbell Bench Press', est_1rm: 130, date: '2026-08-12' },
+    ]);
+    useUiStore.getState().setActiveWorkoutDraft({
+      templateId: 1,
+      startedAt: '2026-08-12T10:00:00.000Z',
+      checkinDelta: 0,
+      exercises: [draftExercise],
+      cardio: null,
+      lastWorkingWeights: {},
+    });
+
+    await useDomainStore.getState().finishActiveWorkout();
+
+    expect(useDomainStore.getState().exerciseResultsHistory).toEqual([
+      { exercise_name: 'Barbell Bench Press', est_1rm: 130, date: '2026-08-12' },
+    ]);
   });
 
   test('writes the embedded cardio entry (with the new session id) only when a duration was logged', async () => {

@@ -71,6 +71,12 @@ beforeEach(() => {
     auto_reg_delta: 0,
     created_at: '',
   });
+  sessionRepo.listRecentSessions.mockResolvedValue([]);
+  // finishActiveWorkout refreshes the Progress slices (Plan.md §11 phase 8)
+  // alongside the session write — these need a default even though this
+  // screen doesn't render Progress data itself.
+  sessionRepo.listExerciseResultsHistory.mockResolvedValue([]);
+  sessionRepo.listSessionSetsInDateRange.mockResolvedValue([]);
 });
 
 test(

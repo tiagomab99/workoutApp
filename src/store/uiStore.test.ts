@@ -30,6 +30,13 @@ test('openTemplateBuilder opens the sheet with the given id to edit an existing 
   expect(useUiStore.getState()).toMatchObject({ openSheet: 'templateBuilder', templateBuilderEditingId: 7 });
 });
 
+test('starts on the Analytics sub-tab and setProgressSubTab switches it', () => {
+  expect(useUiStore.getState().progressSubTab).toBe('analytics');
+
+  useUiStore.getState().setProgressSubTab('volume');
+  expect(useUiStore.getState().progressSubTab).toBe('volume');
+});
+
 test('goToProfileSection records both the target section and where to return to', () => {
   useUiStore.getState().goToProfileSection('nutrition', 'Nutrition');
   expect(useUiStore.getState()).toMatchObject({ profileSection: 'nutrition', profileReturnTab: 'Nutrition' });

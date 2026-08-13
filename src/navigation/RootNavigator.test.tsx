@@ -23,6 +23,8 @@ beforeEach(() => {
   jest.mocked(mesocycleRepository).getMesocycle.mockResolvedValue(null);
   jest.mocked(templateRepository).listTemplates.mockResolvedValue([]);
   jest.mocked(sessionRepository).listRecentSessions.mockResolvedValue([]);
+  jest.mocked(sessionRepository).listExerciseResultsHistory.mockResolvedValue([]);
+  jest.mocked(sessionRepository).listSessionSetsInDateRange.mockResolvedValue([]);
   jest.mocked(bodyweightRepository).listBodyweightEntries.mockResolvedValue([]);
 });
 

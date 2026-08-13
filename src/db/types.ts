@@ -122,6 +122,16 @@ export type SessionSetInput = {
 // weekly volume).
 export type SessionSetWithDate = SessionSet & { date: string };
 
+// session_exercise_results joined to workout_sessions.date, ascending by
+// date — feeds Progress > Analytics' personal-records and 1RM-trend derivations
+// (Plan.md §11 phase 8). Not its own table row type since nothing writes
+// this shape directly.
+export type ExerciseResultHistoryRow = {
+  exercise_name: string;
+  est_1rm: number | null;
+  date: string;
+};
+
 export type SessionWithDetails = {
   session: WorkoutSession;
   exerciseResults: SessionExerciseResult[];

@@ -37,6 +37,20 @@ test('shows the last workout and the latest bodyweight once data exists', async 
   expect(queryByText('Log first weigh-in →')).toBeNull();
 });
 
+test('shows the highest est. 1RM across every exercise ever logged as the Personal Record', async () => {
+  useDomainStore.setState({
+    exerciseResultsHistory: [
+      { exercise_name: 'Barbell Bench Press', est_1rm: 100, date: '2026-08-01' },
+      { exercise_name: 'Barbell Back Squat', est_1rm: 140, date: '2026-08-05' },
+    ],
+  });
+
+  const { getByText, queryByText } = await render(<DashboardScreen />);
+
+  expect(getByText('Barbell Back Squat — 140.0 kg est. 1RM')).toBeTruthy();
+  expect(queryByText('None yet')).toBeNull();
+});
+
 test('weekly volume only counts sessions within the current Mon-Sun window', async () => {
   // "today" in this environment's context is 2026-08-12 (a Wednesday), so
   // the current week is 2026-08-10..2026-08-16.

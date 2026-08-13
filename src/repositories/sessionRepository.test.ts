@@ -6,6 +6,7 @@ jest.mock('../db/client', () => ({ getDb: () => mockGetDb() }));
 import {
   createSession,
   getSessionWithDetails,
+  listExerciseResultsHistory,
   listRecentSessions,
   listSessionDatesDesc,
   listSessionSetsInDateRange,
@@ -85,4 +86,13 @@ test('listSessionDatesDesc unwraps the row objects into plain date strings', asy
   const result = await listSessionDatesDesc();
 
   expect(result).toEqual(['2026-08-12', '2026-08-10']);
+});
+
+test('listExerciseResultsHistory joins to workout_sessions ordered oldest-first, uncapped', async () => {
+  await listExerciseResultsHistory();
+
+  const [sql, params] = db.getAllAsync.mock.calls[0];
+  expect(sql).toMatch(/JOIN workout_sessions/);
+  expect(sql).toMatch(/ORDER BY ws\.date ASC/);
+  expect(params).toBeUndefined();
 });

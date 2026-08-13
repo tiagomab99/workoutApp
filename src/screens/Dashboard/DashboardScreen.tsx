@@ -3,22 +3,26 @@ import { Card } from '../../components/Card';
 import { EmptyState } from '../../components/EmptyState';
 import { Sparkline } from '../../components/Sparkline';
 import { weekWindow } from '../../domain/dateWeek';
+import { personalRecords } from '../../domain/personalRecords';
 import { trainingStreak } from '../../domain/streak';
 import { useDomainStore } from '../../store/domainStore';
 import { colors, spacing, typography } from '../../theme/tokens';
 
 // Empty-state copy for "No workouts logged yet", "Log first weigh-in →",
 // and "None yet" (PR) is verbatim from Plan.md's smoke-test checklist (§12
-// item 1). The Recent Progress empty prompt and the real-data card bodies
-// below aren't given an exact source string in Plan.md, so these are a
-// reasonable placeholder in the same voice — expect to revise them in phase
-// 8 when Dashboard's cards are rebuilt against real cross-session data.
+// item 1). The Recent Progress empty prompt isn't given an exact source
+// string, so it's a reasonable placeholder in the same voice. The Personal
+// Record card was rebuilt in phase 8 against real cross-session data (was a
+// static placeholder line before exerciseResultsHistory existed).
 export function DashboardScreen() {
   const recentSessions = useDomainStore((state) => state.recentSessions);
   const bodyweightEntries = useDomainStore((state) => state.bodyweightEntries);
+  const exerciseResultsHistory = useDomainStore((state) => state.exerciseResultsHistory);
 
   const hasSessions = recentSessions.length > 0;
   const hasBodyweight = bodyweightEntries.length > 0;
+  // Highest est. 1RM across every exercise ever logged (Plan.md §11 phase 8).
+  const topRecord = personalRecords(exerciseResultsHistory)[0] ?? null;
 
   // listRecentSessions can (rarely) include more than one session on the
   // same date; dedupe before trainingStreak, which expects distinct dates.
@@ -67,8 +71,10 @@ export function DashboardScreen() {
 
       <Card style={styles.card}>
         <Text style={styles.kicker}>Personal Record</Text>
-        {hasSessions ? (
-          <Text style={styles.cardBody}>Keep training to build your PR history.</Text>
+        {topRecord ? (
+          <Text style={styles.cardBody}>
+            {topRecord.exerciseName} — {topRecord.best1RM.toFixed(1)} kg est. 1RM
+          </Text>
         ) : (
           <EmptyState message="None yet" />
         )}

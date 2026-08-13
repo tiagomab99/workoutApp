@@ -5,6 +5,7 @@ import {
   HIGH_FATIGUE_CARDIO,
   MUSCLE_GROUPS,
   VOLUME_LANDMARKS,
+  muscleForExerciseName,
   regionForMuscle,
 } from './constants';
 
@@ -70,4 +71,14 @@ test('every other HIGH_FATIGUE_CARDIO entry corresponds to a real cardio preset'
   HIGH_FATIGUE_CARDIO.filter((name) => name !== 'Padel').forEach((name) => {
     expect(presetNames.has(name)).toBe(true);
   });
+});
+
+test('muscleForExerciseName resolves every preset to its declared muscle', () => {
+  EXERCISE_PRESETS.forEach((preset) => {
+    expect(muscleForExerciseName(preset.name)).toBe(preset.muscle);
+  });
+});
+
+test('muscleForExerciseName returns undefined for an unknown exercise', () => {
+  expect(muscleForExerciseName('Not A Real Exercise')).toBeUndefined();
 });

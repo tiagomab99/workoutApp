@@ -15,6 +15,7 @@ export type ProfileSection = 'menu' | 'nutrition' | 'bodyWeight' | 'cardio' | 'n
 // the section rather than switching tabs.
 export type ProfileReturnTab = 'Profile' | 'Nutrition' | 'Train';
 export type SheetName = 'mesocycleSetup' | 'templateBuilder' | 'checkin' | 'addExercise';
+export type ProgressSubTab = 'analytics' | 'volume';
 
 export type CheckinDraft = CheckinInput;
 const DEFAULT_CHECKIN_DRAFT: CheckinDraft = { soreness: 2, energy: 3, sleep: 3, motivation: 3 };
@@ -79,6 +80,7 @@ type UiState = {
   // it (Templates screen), since the always-mounted sheet has no route
   // params of its own to carry this.
   templateBuilderEditingId: number | null;
+  progressSubTab: ProgressSubTab;
   profileSection: ProfileSection;
   profileReturnTab: ProfileReturnTab;
   checkinDraft: CheckinDraft;
@@ -94,6 +96,7 @@ type UiState = {
 type UiActions = {
   setOpenSheet: (name: SheetName | null) => void;
   openTemplateBuilder: (templateId: number | null) => void;
+  setProgressSubTab: (tab: ProgressSubTab) => void;
   // Used by Nutrition tab's tabPress and Train Home's Cardio button
   // (Plan.md §5) to deep-link into Profile's internal section state.
   goToProfileSection: (section: ProfileSection, returnTab: ProfileReturnTab) => void;
@@ -137,6 +140,7 @@ export type UiStore = UiState & UiActions;
 export const initialUiState: UiState = {
   openSheet: null,
   templateBuilderEditingId: null,
+  progressSubTab: 'analytics',
   profileSection: 'menu',
   profileReturnTab: 'Profile',
   checkinDraft: DEFAULT_CHECKIN_DRAFT,
@@ -151,6 +155,7 @@ export const useUiStore = create<UiStore>((set) => ({
   ...initialUiState,
   setOpenSheet: (name) => set({ openSheet: name }),
   openTemplateBuilder: (templateId) => set({ openSheet: 'templateBuilder', templateBuilderEditingId: templateId }),
+  setProgressSubTab: (tab) => set({ progressSubTab: tab }),
   goToProfileSection: (section, returnTab) => set({ profileSection: section, profileReturnTab: returnTab }),
   exitProfileSection: () => set({ profileSection: 'menu', profileReturnTab: 'Profile' }),
 

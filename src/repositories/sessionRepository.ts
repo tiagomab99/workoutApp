@@ -1,5 +1,6 @@
 import { getDb } from '../db/client';
 import type {
+  ExerciseResultHistoryRow,
   SessionExerciseResult,
   SessionExerciseResultInput,
   SessionSet,
@@ -94,4 +95,17 @@ export async function listSessionDatesDesc(): Promise<string[]> {
     'SELECT DISTINCT date FROM workout_sessions ORDER BY date DESC'
   );
   return rows.map((row) => row.date);
+}
+
+// Every est_1rm ever recorded, oldest first — feeds Progress > Analytics'
+// personal-records and per-exercise 1RM-trend derivations (Plan.md §11 phase
+// 8). No cap: writes are never capped, only queries (Plan.md §4.8), and this
+// is a small per-exercise-per-session row, not per-set.
+export async function listExerciseResultsHistory(): Promise<ExerciseResultHistoryRow[]> {
+  const db = await getDb();
+  return db.getAllAsync<ExerciseResultHistoryRow>(
+    `SELECT ser.exercise_name, ser.est_1rm, ws.date FROM session_exercise_results ser
+     JOIN workout_sessions ws ON ws.id = ser.session_id
+     ORDER BY ws.date ASC`
+  );
 }

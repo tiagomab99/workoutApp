@@ -157,6 +157,17 @@ export const EXERCISE_PRESETS: ExercisePreset[] = [
   { name: 'Leg Press Calf Raise', muscle: 'Calves', type: 'isolation' },
 ];
 
+const MUSCLE_BY_EXERCISE_NAME: Record<string, MuscleGroup> = Object.fromEntries(
+  EXERCISE_PRESETS.map((preset) => [preset.name, preset.muscle])
+);
+
+// Looks up a logged set's muscle group from its exercise_name (Plan.md §11
+// phase 8's weekly-volume-by-muscle breakdown) — session_sets stores the
+// exercise name, not the muscle, so every volume read needs this mapping.
+export function muscleForExerciseName(exerciseName: string): MuscleGroup | undefined {
+  return MUSCLE_BY_EXERCISE_NAME[exerciseName];
+}
+
 export type CardioPreset = {
   name: string;
   tracksDistance: boolean;
